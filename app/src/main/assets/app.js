@@ -62,19 +62,17 @@
   }
   window.gmgj_cb = function (t) { if (window._gmgj_pending) { var f = window._gmgj_pending; window._gmgj_pending = null; f(t); } };
 
-  /* call device API. dev: cfg.dev ('main'|'sub') — sub routed through master fwd */
+  /* call device API. dev: cfg.dev ('main'|'sub') — sub routed through master fwd
+     master:  GET ?t=<token>&act=...
+     sub:     POST /cgi-bin/api?t=<master token>&act=fwd, body = t=<token>&act=... (forwarded to slave CGI) */
   function callApi(params, cb, dev) {
     dev = dev || cfg.dev;
     var qs = [];
-    if (dev === 'main') params.unshift({ k: 't', v: encodeURIComponent(cfg.token) });
     params.forEach(function (p) { qs.push(p.k + '=' + p.v); });
     if (dev === 'main') {
       rawGet(apiBase() + '/cgi-bin/api?' + qs.join('&'), cb);
     } else {
-      var body = 't=' + encodeURIComponent(cfg.token) + '&' + qs.join('&');
-      var mqs = [];
-      mqs.push({ k: 'act', v: 'fwd' });
-      rawPost(apiBase() + '/cgi-bin/api?' + mqs.map(function (p) { return p.k + '=' + p.v; }).join('&'), body, cb);
+      rawPost(apiBase() + '/cgi-bin/api?t=' + encodeURIComponent(cfg.token) + '&act=fwd', 't=' + encodeURIComponent(cfg.token) + '&' + qs.join('&'), cb);
     }
   }
   function callCmd(cmdStr, cb, dev) { callApi([{ k: 'act', v: 'cmd' }, { k: 'cmd', v: enc(cmdStr) }], cb, dev); }
