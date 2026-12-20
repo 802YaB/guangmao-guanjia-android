@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>光猫管家</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <aside class="sidebar" id="sidebar">
+    <div class="brand">
+      <div class="logo">GM</div>
+      <div class="brand-text"><b>光猫管家</b><span>FTTR Remote Manager</span></div>
+    </div>
+    <nav class="nav">
+      <a class="nav-item active" data-view="overview"><i>◈</i>总览</a>
+      <a class="nav-item" data-view="devices"><i>▣</i>连接设备</a>
+      <a class="nav-item" data-view="plugins"><i>⚙</i>插件管理</a>
+      <a class="nav-item" data-view="network"><i>≡</i>网络配置</a>
+      <a class="nav-item" data-view="remote"><i>➤</i>远程接入</a>
+      <a class="nav-item" data-view="diag"><i>Ⓘ</i>诊断工具</a>
+      <a class="nav-item" data-view="console"><i>&gt;_</i>控制台</a>
+      <a class="nav-item" data-view="settings"><i>✦</i>设置</a>
+    </nav>
+    <div class="sidebar-foot" id="conn-state"><span class="dot gray"></span>未连接</div>
+  </aside>
+  <main class="main">
+    <header class="topbar">
+      <button class="menu-btn" id="menu-btn">☰</button>
+      <h1 id="view-title">总览</h1>
+      <div class="topbar-right">
+        <span class="host-chip" id="host-chip">-</span>
+        <button class="btn ghost sm" id="refresh-btn">刷新</button>
+      </div>
+    </header>
+
+    <!-- 总览 -->
+    <section class="view active" id="view-overview">
+      <div class="tiles" id="ov-tiles">
+        <div class="tile"><div class="tile-label">CPU 使用率</div><div class="tile-val" id="ov-cpu">--</div><div class="bar"><div id="ov-cpu-bar"></div></div></div>
+        <div class="tile"><div class="tile-label">内存可用</div><div class="tile-val" id="ov-mem">--</div><div class="bar"><div id="ov-mem-bar"></div></div></div>
+        <div class="tile"><div class="tile-label">CPU 温度</div><div class="tile-val" id="ov-temp">--</div><div class="sub">temper value</div></div>
+        <div class="tile"><div class="tile-label">运行时长</div><div class="tile-val sm" id="ov-uptime">--</div><div class="sub">uptime</div></div>
+        <div class="tile"><div class="tile-label">WAN IPv4</div><div class="tile-val sm" id="ov-v4">--</div><div class="sub" id="ov-v4-note"></div></div>
+        <div class="tile"><div class="tile-label">WAN IPv6</div><div class="tile-val sm break" id="ov-v6">--</div><div class="sub">公网直连</div></div>
+      </div>
+      <div class="card-row">
+        <div class="card grow">
+          <h3>快捷操作</h3>
+          <div class="btn-row">
+            <button class="btn" onclick="GM.killPlug()">看门狗杀插件（立即）</button>
+            <button class="btn warn" onclick="GM.reboot()">重启光猫</button>
+            <button class="btn ghost" onclick="GM.reloadOverview()">刷新状态</button>
+          </div>
+          <p class="hint">看门狗守护进程每 2 秒自动清理 killlist 中的插件进程；重启后由自启动钩子拉起。</p>
+        </div>
+        <div class="card grow">
+          <h3>资源占用（进程 Top）</h3>
+          <div id="ov-procs" class="mono small">加载中…</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 设备 -->
+    <section class="view" id="view-devices">
+      <div class="card">
+        <h3>连接设备（AccessDev）</h3>
+        <div class="table-wrap"><table id="dev-table"><thead><tr>
+          <th>#</th><th>主机名</th><th>IP</th><th>MAC</th><th>接口</th><th>类型</th><th>在线</th>
+        </tr></thead><tbody></tbody></table></div>
+        <p class="hint" id="dev-note"></p>
+      </div>
+    </section>
+
+    <!-- 插件 -->
+    <section class="view" id="view-plugins">
+      <div class="card">
+        <h3>插件 / 云服务进程</h3>
+        <p class="hint">看门狗进程名单在 <code>/opt/upt/apps/mrem/killlist.conf</code>。加入名单的进程每 2 秒被强制结束；目录改名 .disabled 可阻止开机自启。</p>
+        <div class="table-wrap"><table id="plug-table"><thead><tr>
+          <th>名称</th><th>说明</th><th>状态</th><th>看门狗</th><th>操作</th>
+        </tr></thead><tbody></tbody></table></div>
+        <div class="btn-row" style="margin-top:10px">
+          <button class="btn" onclick="GM.killPlug()">立即全部清理</button>
+          <button class="btn ghost" onclick="GM.loadPlugins()">刷新</button>
+        </div>
+        <div class="mono small" id="plug-mem" style="margin-top:10px"></div>
+      </div>
+    </section>
+
+    <!-- 网络配置 -->
+    <section class="view" id="view-network">
+      <div class="card">
+        <h3>数据库表浏览器</h3>
+        <div class="btn-row">
+          <select id="tbl-select"></select>
+          <button class="btn" onclick="GM.loadTable()">读取表</button>
+          <button class="btn ghost" onclick="GM.saveDb()">保存配置(sendcmd DB save)</button>
+        </div>
+        <p class="hint">修改单元格：双击编辑 → sendcmd 1 DB set &lt;表&gt; &lt;行&gt; &lt;字段&gt; &lt;值&gt;。改动立即生效，需点"保存配置"持久化。</p>
+        <div class="table-wrap"><div id="tbl-view" class="mono small">选择表后点"读取表"。</div></div>
+      </div>
+    </section>
+
+    <!-- 远程接入 -->
+    <section class="view" id="view-remote">
+      <div class="card">
+        <h3>外网访问</h3>
+        <div id="remote-info" class="mono small">加载中…</div>
+        <div class="btn-row" style="margin-top:10px">
+          <button class="btn ghost" onclick="GM.copyV6()">复制外网地址</button>
+          <button class="btn" id="btn-8080" onclick="GM.toggle8080()">切换 8080 暴露</button>
+        </div>
+        <p class="hint">手机 5G（关 Wi-Fi）访问 <code>http://[光猫IPv6]:18899</code> 测试连通。光猫管理页 8080 默认不对公网开放，仅 18899 + Token。</p>
+      </div>
+      <div class="card">
+        <h3>DDNS 动态域名（防止前缀变化）</h3>
+        <p class="hint">推荐 <b>dynv6.com</b>（免费、支持 AAAA、邮箱注册后拿 HTTP token）。注册后填入：</p>
+        <div class="form">
+          <label>服务商<select id="ddns-provider"><option value="dynv6">dynv6</option><option value="duckdns">DuckDNS</option><option value="3322">3322/pubyun</option><option value="generic">自定义 URL 模板</option></select></label>
+          <label>域名 / Zone<input id="ddns-zone" placeholder="yourname.dynv6.net"></label>
+          <label>Token / 密码<input id="ddns-token" placeholder="HTTP token"></label>
+          <label>自定义 URL（generic 用，{ip6} 占位）<input id="ddns-url" placeholder="https://.../update?host=xx&myip={ip6}"></label>
+          <div class="btn-row">
+            <button class="btn" onclick="GM.saveDdns()">保存到光猫</button>
+            <button class="btn ghost" onclick="GM.ddnsNow()">立即更新一次</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 诊断 -->
+    <section class="view" id="view-diag">
+      <div class="card">
+        <h3>诊断</h3>
+        <div class="btn-row wrap">
+          <button class="btn ghost" onclick="GM.runDiag('ping -c 3 223.5.5.5')">ping 223.5.5.5</button>
+          <button class="btn ghost" onclick="GM.runDiag('ping6 -c 3 240e:56:4000:8000::69')">ping6 阿里</button>
+          <button class="btn ghost" onclick="GM.runDiag('ifconfig')">接口</button>
+          <button class="btn ghost" onclick="GM.runDiag('netstat -lnt')">监听端口</button>
+          <button class="btn ghost" onclick="GM.runDiag('ip6tables -S')">ip6tables</button>
+          <button class="btn ghost" onclick="GM.runDiag('cat /opt/upt/apps/mrem/mrem.log')">mrem 日志</button>
+          <button class="btn ghost" onclick="GM.runDiag('free')">内存</button>
+        </div>
+        <pre class="mono out" id="diag-out">点上面的按钮执行诊断命令。</pre>
+      </div>
+    </section>
+
+    <!-- 控制台 -->
+    <section class="view" id="view-console">
+      <div class="card">
+        <h3>sendcmd 控制台</h3>
+        <p class="hint">仅允许 <code>sendcmd</code>、只读命令（ps / ifconfig / cat /proc 等）。危险命令会被服务端白名单拒绝。</p>
+        <div class="cmd-row"><input id="cmd-input" placeholder="sendcmd 1 DB p AccessDev" onkeydown="if(event.key==='Enter')GM.runCmd()"><button class="btn" onclick="GM.runCmd()">执行</button></div>
+        <pre class="mono out" id="cmd-out"></pre>
+      </div>
+    </section>
+
+    <!-- 设置 -->
+    <section class="view" id="view-settings">
+      <div class="card">
+        <h3>连接设置</h3>
+        <div class="form">
+          <label>光猫 API 地址（局域网）<input id="set-lan" placeholder="http://192.168.1.1:18899"></label>
+          <label>光猫 API 地址（外网 / DDNS）<input id="set-wan" placeholder="http://yourname.dynv6.net:18899"></label>
+          <label>访问令牌 Token<input id="set-token" placeholder="32 位 hex"></label>
+          <div class="btn-row">
+            <button class="btn" onclick="GM.saveSettings()">保存并测试连接</button>
+          </div>
+          <div id="set-result" class="mono small"></div>
+        </div>
+      </div>
+      <div class="card" id="pc-only-card">
+        <h3>PC 客户端专属（局域网部署 / 深度采集）</h3>
+        <p class="hint">部署/修复 mrem 模块、全量 DB 导出需要 PC 在局域网内，通过临时 telnet 通道完成。</p>
+        <div class="btn-row">
+          <button class="btn" onclick="GM.localDeploy()">部署 / 修复模块（主猫）</button>
+          <button class="btn ghost" onclick="GM.localDeploySub()">部署 / 修复模块（从猫）</button>
+          <button class="btn ghost" onclick="GM.exportDb()">全量 DB 导出</button>
+        </div>
+        <pre class="mono out" id="local-out" style="display:none"></pre>
+      </div>
+      <div class="card">
+        <h3>关于</h3>
+        <p class="hint">光猫管家 v1.0 · mrem 模块 v1<br>客户端 ↔ 光猫 18899 API（Token 鉴权）<br>看门狗 + IPv6 直连 + DDNS + sendcmd 白名单</p>
+      </div>
+    </section>
+  </main>
+</div>
+<script src="app.js"></script>
+</body>
+</html>
