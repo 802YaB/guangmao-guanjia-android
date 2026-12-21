@@ -757,4 +757,20 @@
     if (document.getElementById('view-overview').classList.contains('active')) GM.reloadDevicesMini();
   }, 30000);
   if (!cfg.token) $('ob-mask').classList.add('open');
+
+  /* PC: auto-fill token from local server config and connect silently */
+  if (!window.GmBridge && location.port === '8477') {
+    try {
+      fetch('/api/local/config').then(function (r) { return r.json(); }).then(function (j) {
+        if (j && j.token) {
+          cfg.token = j.token;
+          if (j.lan) cfg.lan = j.lan;
+          if (j.wan) cfg.wan = j.wan;
+          saveCfg();
+          $('ob-token').value = cfg.token;
+          if (cfg.token) GM.obConnect();
+        }
+      }).catch(function () { });
+    } catch (e) { }
+  }
 })();
