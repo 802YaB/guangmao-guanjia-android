@@ -2,6 +2,8 @@
 (function () {
   'use strict';
 
+  var GM = window.GM = {};
+
   /* ================= config ================= */
   var CFG_KEY = 'gmgj_cfg_v2';
   var cfg = { lan: 'http://192.168.1.1:18899', wan: '', token: '', mode: 'lan', dev: 'main' };
@@ -467,7 +469,6 @@
 
   /* ================= db browser ================= */
   var TABLES = ['AccessDev', 'WLANBase', 'WLANCfg', 'WLANPSK', 'WLANAD', 'DHCPSHostInfo', 'LanPrefixCfg', 'WANConnectionDevice', 'WANIPConnection', 'MQTTSrv', 'CloudServer', 'DevInfo', 'DevAuthInfo', 'MacFilter', 'UPnPPortMap', 'Info'];
-  GM.initNetwork = GM.initDb;
   GM.initDb = function () {
     var sel = $('tbl-select');
     if (!sel.options.length) {
