@@ -1,4 +1,4 @@
-/* 光猫管家 v2 frontend logic (shared PC & Android) */
+/* 光猫管家 v3 frontend logic (shared PC & Android) */
 (function () {
   'use strict';
 
@@ -65,8 +65,8 @@
   window.gmgj_cb = function (t) { if (window._gmgj_pending) { var f = window._gmgj_pending; window._gmgj_pending = null; f(t); } };
 
   /* call device API. dev: cfg.dev ('main'|'sub') — sub routed through master fwd
-     master:  GET ?t=<token>&act=...
-     sub:     POST ?t=<token>&act=fwd  -> "FID <id>"  -> poll GET ?t=<token>&act=fwdres&arg=<id> */
+     main:  GET ?t=<token>&act=...
+     sub:   POST ?t=<token>&act=fwd  -> "FID <id>"  -> poll GET ?t=<token>&act=fwdres&arg=<id> */
   function callApi(params, cb, dev) {
     dev = dev || cfg.dev;
     var qs = [];
@@ -96,7 +96,7 @@
   function enc(s) { return s.split(' ').join('+'); }
   function fmtBytes(b) {
     b = parseFloat(b) || 0;
-    if (b > 1048576) return (b / 1073741824).toFixed(2) + ' GB';
+    if (b > 1073741824) return (b / 1073741824).toFixed(2) + ' GB';
     if (b > 1024) return (b / 1048576).toFixed(1) + ' MB';
     return (b / 1024).toFixed(0) + ' KB';
   }
@@ -203,6 +203,8 @@
       if (tm && tm[1] > 75) toast('CPU 温度偏高：' + tm[1] + '°C', 'err');
       $('ov-uptime').textContent = fmtUptime(kv.uptime);
       $('ov-load').textContent = 'load: ' + (kv.load || '--');
+      $('ov-nat').textContent = kv.nat_count || '--';
+      loadOpower();
       var up = $('ov-up'), down = $('ov-down');
       var rx = parseFloat(kv.ppp0_rx), tx = parseFloat(kv.ppp0_tx), now = Date.now();
       if (lastRx != null && rx >= lastRx && now - lastT > 800) {
@@ -239,7 +241,7 @@
     callCmd('sendcmd 1 DB p AccessDev', function (t) {
       var db = parseDb(t);
       if (!db) return;
-      var active = db.rows.filter(function (r) { return !/^0$/.test(r.Active || '1'); }).length;
+      var active = db.rows.filter(function (r) { return /1|Active|active/.test(r.Active || '1'); }).length;
       $('h-devices').innerHTML = window.icon('router', 17) + ' 连接设备 <span class="badge info">' + db.count + '</span>';
       var top = db.rows.slice(0, 6);
       $('ov-devs').innerHTML = top.map(function (r) {
@@ -249,6 +251,29 @@
     });
   };
   GM.drawChart = drawChart;
+  /* 光功率：5 分钟缓存，避免频繁跑 opticaltst */
+  function fillOpower(t) {
+    var m = (t || '').match(/optical\s+RXPower=(\d+)/i);
+    if (m && parseInt(m[1], 10) > 0) {
+      var mw = parseInt(m[1], 10) / 10000;
+      var v = 10 * Math.log10(Math.max(mw, 1e-9));
+      $('ov-opower').innerHTML = v.toFixed(2) + '<span class="unit">dBm</span>';
+      $('ov-opower-sub').textContent = '接收功率（-8 ~ -27 正常）';
+      if (v < -27) toast('接收光功率偏低：' + v.toFixed(2) + ' dBm，检查光纤', 'err');
+    } else {
+      $('ov-opower').textContent = '--';
+      $('ov-opower-sub').textContent = '接收功率';
+    }
+  }
+  function loadOpower(force) {
+    var now = Date.now();
+    if (!force && GM._opower && now - (GM._opowerAt || 0) < 300000) { fillOpower(GM._opower); return; }
+    callCmd('opticaltst -getpara', function (t) {
+      GM._opower = t; GM._opowerAt = Date.now();
+      fillOpower(t);
+    });
+  }
+  GM.loadOpower = loadOpower;
   function drawChart() {
     var c = $('chart');
     if (!c || !c.offsetParent) return;
@@ -297,7 +322,7 @@
       var db = parseDb(t);
       GM._devRows = db ? db.rows : [];
       GM.renderDev();
-      $('dev-note').textContent = db ? ('共 ' + db.count + ' 台（AccessDev）。点击行查看详情。') : t.slice(0, 160);
+      $('dev-note').textContent = db ? ('共 ' + db.count + ' 台（AccessDev）。点击行查看详情。') : (/not find|sendcmd :|Usage|ERR/.test(t) ? '该固件不支持此查询（从猫精简固件无 AccessDev 表）' : t.slice(0, 160));
     });
     $('wc-head').innerHTML = '<th>接口</th><th>MAC</th><th>IP</th><th>设备</th><th>信号 RSSI</th><th>下行 kbps</th><th>频宽</th>';
     $('dh-head').innerHTML = '<th>MAC</th><th>IP</th><th>主机名</th><th>端口</th><th>租约到期</th>';
@@ -335,7 +360,7 @@
   };
   GM.devFilter = GM.renderDev;
   GM.openDevDrawer = function (r) {
-    $('drawer-title').textContent = r.HostName || r.Hostname || r.IPAddress || '设备详情';
+    $('drawer-title').textContent = r.Hostname || r.IPAddress || '设备详情';
     $('drawer-body').innerHTML = '<div class="kv">' +
       Object.keys(r).filter(function (k) { return k !== '_no'; }).map(function (k) {
         return '<div class="k">' + esc(k) + '</div><div class="v">' + esc(r[k]) + '</div>';
@@ -366,6 +391,9 @@
       callCmd('cat /opt/upt/apps/mrem/killlist.conf', function (kl) {
         var b = $('plug-body');
         b.innerHTML = '';
+        var klTrim = (kl || '').trim();
+        var paused = !klTrim || /^(ERR|cat:)/.test(klTrim) || /No such|can't open/.test(klTrim);
+        $('plug-paused').style.display = paused ? 'block' : 'none';
         PLUGS.forEach(function (pl) {
           var running = p.indexOf(pl.n) !== -1;
           var watched = kl.split('\n').some(function (l) { return l.trim() === pl.n; });
@@ -384,7 +412,7 @@
       });
     });
   };
-  GM.addKill = function (n) { callApi([{ k: 'act', v: 'addkill' }, { k: 'arg', v: n }], function (t) { toast(n + '：' + t.trim(), 'ok'); GM.loadPlugins(); }); };
+  GM.addKill = function (n) { callApi([{ k: 'act', v: 'addkill' }, { k: 'arg', v: n }], function (t) { toast(n + '：' + t.trim() + '（看守已恢复运行）', 'ok'); GM.loadPlugins(); }); };
   GM.rmKill = function (n) { callApi([{ k: 'act', v: 'rmkill' }, { k: 'arg', v: n }], function (t) { toast(n + '：' + t.trim(), 'ok'); GM.loadPlugins(); }); };
   GM.plugOff = function (n) {
     confirmBox('禁止自启', '将把插件 ' + n + ' 的程序目录改名禁用（可恢复）。插件进程由看守进程负责清理。继续？', '禁用', function (ok) {
@@ -483,6 +511,7 @@
 
   /* ================= db browser ================= */
   var TABLES = ['AccessDev', 'WLANBase', 'WLANCfg', 'WLANPSK', 'WLANAD', 'DHCPSHostInfo', 'LanPrefixCfg', 'WANConnectionDevice', 'WANIPConnection', 'MQTTSrv', 'CloudServer', 'DevInfo', 'DevAuthInfo', 'MacFilter', 'UPnPPortMap', 'Info'];
+  GM.initNetwork = GM.initDb;
   GM.initDb = function () {
     var sel = $('tbl-select');
     if (!sel.options.length) {
@@ -496,6 +525,7 @@
     callCmd('sendcmd 1 DB p ' + name, function (t) {
       var db = parseDb(t);
       GM._tblData = db;
+      GM._tblRaw = t;
       GM._tblName = name;
       GM.renderTable();
     });
@@ -503,7 +533,11 @@
   GM.renderTable = function () {
     var db = GM._tblData;
     var v = $('tbl-view');
-    if (!db) { v.textContent = '读取失败'; return; }
+    if (!db) {
+      var raw = GM._tblRaw || '';
+      v.textContent = /not find|sendcmd :|Usage|ERR/.test(raw) ? '该固件不支持此表（从猫精简固件）或表名不存在' : '读取失败';
+      return;
+    }
     var q = ($('tbl-filter').value || '').toLowerCase();
     var keys = Object.keys(db.rows[0] || {}).filter(function (k) { return k !== '_no'; });
     var html = '<table><thead><tr><th>#</th>' + keys.map(function (k) { return '<th>' + esc(k) + '</th>'; }).join('') + '</tr></thead><tbody>';
@@ -600,11 +634,36 @@
     });
   };
   GM.runSpeed = function () {
-    $('speed-result').innerHTML = '<div class="speed-big"><span class="spin" style="border-color:#cfd6e2;border-top-color:var(--acc)"></span></div><div class="hint">正在从腾讯 CDN 下载 8 秒…</div>';
+    $('speed-result').innerHTML = '<div class="speed-big"><span class="spin" style="border-color:#cfd6e2;border-top-color:var(--acc)"></span></div><div class="hint">正在从 360 CDN 下载 8 秒…</div>';
+    $('speed-verdict').innerHTML = '';
     callApi([{ k: 'act', v: 'speedtest' }], function (t) {
       var kv = parseKv(t);
       if (kv.speed_mbps) {
         $('speed-result').innerHTML = '<div class="speed-big">' + kv.speed_mbps + '<span class="unit">Mbps 下载（8 秒均值）</span></div><div class="hint">原始速率 ' + (parseFloat(kv.speed_bps) / 1048576).toFixed(1) + ' MB/s · 参考宽带签约带宽判断是否达标</div>';
+      } else {
+        $('speed-result').innerHTML = '<div class="empty">测速失败：' + esc(t.slice(0, 120)) + '</div>';
+      }
+    });
+  };
+  GM.runSpeed2 = function () {
+    $('speed-result').innerHTML = '<div class="speed-big"><span class="spin" style="border-color:#cfd6e2;border-top-color:var(--acc)"></span></div><div class="hint">8 线程并行下载 10 秒 + 单线程对照，共约 12 秒…</div>';
+    $('speed-verdict').innerHTML = '';
+    callApi([{ k: 'act', v: 'speedtest2' }], function (t) {
+      var kv = parseKv(t);
+      if (kv.multi_mbps !== undefined) {
+        var multi = parseFloat(kv.multi_mbps) || 0, single = parseFloat(kv.single_mbps) || 0;
+        var ratio = single > 0 ? multi / single : 0;
+        var verdict, cls;
+        if (single < 0.05) { verdict = '测速源响应异常，建议稍后重试'; cls = 'warn'; }
+        else if (ratio < 2 && single < 5) { verdict = '单连接 ' + fmtRate(single) + ' Mbps，8 线程并行仅 ' + fmtRate(multi) + ' Mbps（' + ratio.toFixed(1) + ' 倍）—— 并行加速无效，疑似 CDN/运营商单 IP 限速'; cls = 'bad'; }
+        else if (ratio < 2 && single >= 5) { verdict = '单连接即达到 ' + fmtRate(single) + ' Mbps 且并行无增益 —— 单连接已跑满线路，无需多线程'; cls = 'ok'; }
+        else { verdict = '并发榨干良好：8 线程吞吐 ' + fmtRate(multi) + ' Mbps，较单连接（' + fmtRate(single) + ' Mbps）提升 ' + ratio.toFixed(1) + ' 倍 —— 单连接存在限速，多线程可吃满'; cls = 'ok'; }
+        $('speed-result').innerHTML =
+          '<div class="speed-duo">' +
+          '<div class="duo-item"><div class="d-label">8 线程并行</div><div class="speed-big">' + fmtRate(multi) + '<span class="unit">Mbps</span></div><div class="d-sub">' + fmtBytes(kv.multi_bytes) + ' / 10 秒</div></div>' +
+          '<div class="duo-item"><div class="d-label">单线程对照</div><div class="speed-big">' + fmtRate(single) + '<span class="unit">Mbps</span></div><div class="d-sub">' + fmtBytes(kv.single_bytes) + ' / 10 秒</div></div>' +
+          '</div>';
+        $('speed-verdict').innerHTML = '<div class="verdict ' + cls + '">' + verdict + '</div>';
       } else {
         $('speed-result').innerHTML = '<div class="empty">测速失败：' + esc(t.slice(0, 120)) + '</div>';
       }
@@ -630,7 +689,7 @@
   GM.fillSettings = function () {
     $('set-lan').value = cfg.lan; $('set-wan').value = cfg.wan; $('set-token').value = cfg.token;
     document.querySelectorAll('#mode-seg button').forEach(function (b) { b.classList.toggle('active', b.dataset.mode === cfg.mode); });
-    if (window.GmBridge) $('pc-only-card').style.display = 'none';
+    if (!window.fetch || window.GmBridge) $('pc-only-card').style.display = window.GmBridge ? 'none' : 'block';
   };
   GM.saveSettings = function () {
     cfg.lan = $('set-lan').value.trim();
@@ -698,6 +757,8 @@
     $('l-up').innerHTML = window.icon('upload', 14) + ' 上传速率';
     $('l-down').innerHTML = window.icon('download', 14) + ' 下载速率';
     $('l-uptime').innerHTML = window.icon('clock', 14) + ' 运行时长';
+    $('l-nat').innerHTML = window.icon('zap', 14) + ' NAT 会话数';
+    $('l-opower').innerHTML = window.icon('activity', 14) + ' 接收光功率';
     $('h-chart').innerHTML = window.icon('activity', 17) + ' 实时流量';
     $('h-wan').innerHTML = window.icon('globe', 17) + ' WAN / 设备信息';
     $('h-devices').innerHTML = window.icon('router', 17) + ' 连接设备';
@@ -724,6 +785,7 @@
     $('q-reboot').innerHTML = window.icon('power', 15);
     $('r-copy').innerHTML = window.icon('copy', 15);
     $('d-speed').innerHTML = window.icon('gauge', 15);
+    $('d-speed2').innerHTML = window.icon('activity', 15);
     $('ob-icon').innerHTML = window.icon('router', 20);
   }
 
@@ -766,9 +828,11 @@
   switchView('overview');
   GM.reloadDevicesMini();
   setInterval(function () {
+    if (document.hidden) return;
     if (document.getElementById('view-overview').classList.contains('active')) GM.reloadOverview();
   }, 3000);
   setInterval(function () {
+    if (document.hidden) return;
     if (document.getElementById('view-overview').classList.contains('active')) GM.reloadDevicesMini();
   }, 30000);
   if (!cfg.token) $('ob-mask').classList.add('open');

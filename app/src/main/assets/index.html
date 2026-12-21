@@ -61,6 +61,8 @@
         <div class="tile"><div class="tile-label" id="l-up"></div><div class="tile-val" id="ov-up">--</div><div class="sub">ppp0 实时上传</div></div>
         <div class="tile"><div class="tile-label" id="l-down"></div><div class="tile-val" id="ov-down">--</div><div class="sub">ppp0 实时下载</div></div>
         <div class="tile"><div class="tile-label" id="l-uptime"></div><div class="tile-val sm" id="ov-uptime">--</div><div class="sub" id="ov-load">load: --</div></div>
+        <div class="tile"><div class="tile-label" id="l-nat"></div><div class="tile-val" id="ov-nat">--</div><div class="sub" id="ov-nat-sub">NAT 会话数</div></div>
+        <div class="tile"><div class="tile-label" id="l-opower"></div><div class="tile-val" id="ov-opower">--</div><div class="sub" id="ov-opower-sub">光猫接收功率</div></div>
       </div>
 
       <div class="card chart-card">
@@ -130,6 +132,7 @@
             <button class="btn ghost sm" onclick="GM.loadPlugins()">刷新</button>
           </div>
         </div>
+        <div id="plug-paused" class="paused-banner" style="display:none"><b>看门狗已暂停（对照实验中）</b> —— 黑名单未生效，插件不会被自动清理。点击"立即全部清理"可手动清理；在名单中增删条目会自动恢复看守。</div>
         <div class="table-wrap"><table id="plug-table"><thead><tr>
           <th>进程</th><th>归属</th><th>说明</th><th>状态</th><th>看门狗</th><th>操作</th>
         </tr></thead><tbody id="plug-body"></tbody></table></div>
@@ -145,7 +148,7 @@
           <div class="head-actions"><button class="btn ghost sm" onclick="GM.loadWifi()">刷新</button></div>
         </div>
         <div id="wifi-base" class="wifi-grid" style="margin-bottom:14px"></div>
-        <p class="hint">WLANBase：双射频信道 / 功率 / 频宽。改动后需点击“应用”写入数据库，再在下方点击“保存配置持久化”。</p>
+        <p class="hint">WLANBase：双射频信道 / 功率 / 频宽。改动后需点击"应用"写入数据库，再在下方点击"保存配置持久化"。</p>
       </div>
       <div class="card">
         <div class="card-head"><h3 id="h-vap"></h3>
@@ -155,7 +158,7 @@
           </div>
         </div>
         <div id="wifi-vaps" class="wifi-grid"></div>
-        <p class="hint">WLANCfg + WLANPSK：每行为一个虚拟 AP。修改 SSID / 密码 / 开关后点击该卡片“应用”。<b>密码含空格暂不支持</b>（sendcmd 参数限制）；改错 SSID 会导致手机断连，请谨慎。</p>
+        <p class="hint">WLANCfg + WLANPSK：每行为一个虚拟 AP。修改 SSID / 密码 / 开关后点击该卡片"应用"。<b>密码含空格暂不支持</b>（sendcmd 参数限制）；改错 SSID 会导致手机断连，请谨慎。</p>
       </div>
     </section>
 
@@ -169,7 +172,7 @@
           <input class="input" id="tbl-filter" placeholder="过滤行…" style="width:200px" oninput="GM.tblFilter()">
         </div>
         <div class="table-wrap"><div id="tbl-view" class="table-wrap" style="border:none"></div></div>
-        <p class="hint">单击单元格弹出编辑框 → 写入 <code>sendcmd 1 DB set &lt;表&gt; &lt;行&gt; &lt;字段&gt; &lt;值&gt;</code>（即时生效）。改完记得点“保存配置持久化”防止重启丢失。</p>
+        <p class="hint">单击单元格弹出编辑框 → 写入 <code>sendcmd 1 DB set &lt;表&gt; &lt;行&gt; &lt;字段&gt; &lt;值&gt;</code>（即时生效）。改完记得点"保存配置持久化"防止重启丢失。</p>
       </div>
     </section>
 
@@ -204,11 +207,15 @@
     <!-- 诊断 -->
     <section class="view" id="view-diag">
       <div class="card">
-        <div class="card-head"><h3 id="h-speed"></h3></div>
-        <div class="btn-row">
-          <button class="btn" onclick="GM.runSpeed()"><span id="d-speed"></span>开始测速（8 秒）</button>
+        <div class="card-head"><h3 id="h-speed"></h3>
+          <div class="head-actions"><span class="badge info">源: 360 CDN</span></div>
         </div>
-        <div id="speed-result" class="empty">点击“开始测速”，从腾讯 CDN 下载 8 秒计算吞吐。</div>
+        <div class="btn-row">
+          <button class="btn" onclick="GM.runSpeed()"><span id="d-speed"></span>单线程测速（8 秒）</button>
+          <button class="btn" onclick="GM.runSpeed2()"><span id="d-speed2"></span>多线程榨干测速（约 12 秒）</button>
+        </div>
+        <div id="speed-result" class="empty">单线程：单连接吞吐（反映 CDN 单连接限速）。<br><b>多线程榨干测速</b>：8 线程并行下载 10 秒 + 单线程对照，判定宽带是否被单连接限速、并发能否跑满线路。</div>
+        <div id="speed-verdict"></div>
       </div>
       <div class="card">
         <div class="card-head"><h3 id="h-diag"></h3></div>
@@ -272,7 +279,7 @@
       </div>
       <div class="card">
         <div class="card-head"><h3 id="h-about"></h3></div>
-        <p class="hint">光猫管家 v2.0 · mrem v2<br>客户端 ↔ 光猫 18899 API（Token 鉴权 + 白名单命令 + 防爆破）<br>看门狗 · IPv6 直连 · DDNS · sendcmd 无 shell 执行 · 从猫经主猫转发<br>PC：本地服务 + Edge App 窗口 · Android：WebView + 原生网络桥</p>
+        <p class="hint">光猫管家 v3.0 · mrem v3<br>客户端 ↔ 光猫 18899 API（Token 鉴权 + 白名单命令 + 防爆破）<br>看门狗 · IPv6 直连 · DDNS · sendcmd 无 shell 执行 · 从猫经主猫转发 · 多线程榨干测速 · NAT 会话与光功率监测<br>PC：本地服务 + Edge App 窗口 · Android：WebView + 原生网络桥</p>
       </div>
     </section>
   </main>
