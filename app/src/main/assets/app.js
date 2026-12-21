@@ -125,9 +125,16 @@
   }
   function parseKv(text) {
     var kv = {};
+    var lastKey = null;
     text.split('\n').forEach(function (l) {
+      l = l.replace(/\r/g, '');
       var i = l.indexOf('=');
-      if (i > 0) kv[l.slice(0, i)] = l.slice(i + 1).replace(/\r/g, '').replace(/\n.*/g, '');
+      if (i > 0 && l.slice(0, i).indexOf(' ') === -1) {
+        lastKey = l.slice(0, i);
+        kv[lastKey] = l.slice(i + 1);
+      } else if (lastKey && l.trim()) {
+        kv[lastKey] += '\n' + l;
+      }
     });
     return kv;
   }
@@ -191,8 +198,8 @@
         mb2.parentElement.classList.toggle('hot', (ma / mt) < 0.2);
         $('ov-mem-trend').textContent = '总 ' + (mt / 1024).toFixed(0) + ' MB · 已用 ' + ((mt - ma) / 1024).toFixed(0) + ' MB';
       }
-      var tm = kv.temp && kv.temp.match(/temper value:\s*(-?\d+)/);
-      $('ov-temp').innerHTML = tm ? tm[1] + '<span class="unit">°C</span>' : '--';
+      var tm = kv.temp_c ? [null, kv.temp_c] : (kv.temp && kv.temp.match(/temper value:\s*(-?\d+)/));
+      $('ov-temp').innerHTML = tm && tm[1] !== undefined ? tm[1] + '<span class="unit">°C</span>' : '--';
       if (tm && tm[1] > 75) toast('CPU 温度偏高：' + tm[1] + '°C', 'err');
       $('ov-uptime').textContent = fmtUptime(kv.uptime);
       $('ov-load').textContent = 'load: ' + (kv.load || '--');
@@ -232,11 +239,11 @@
     callCmd('sendcmd 1 DB p AccessDev', function (t) {
       var db = parseDb(t);
       if (!db) return;
-      var active = db.rows.filter(function (r) { return /1|Active|active/.test(r.Active || '1'); }).length;
+      var active = db.rows.filter(function (r) { return !/^0$/.test(r.Active || '1'); }).length;
       $('h-devices').innerHTML = window.icon('router', 17) + ' 连接设备 <span class="badge info">' + db.count + '</span>';
       var top = db.rows.slice(0, 6);
       $('ov-devs').innerHTML = top.map(function (r) {
-        return '<div class="k">' + esc((r.Hostname || r.IPAddress || '设备').slice(0, 22)) + '</div><div class="v">' + esc(r.IPAddress || '') + '</div>';
+        return '<div class="k">' + esc((r.HostName || r.Hostname || r.IPAddress || '设备').slice(0, 22)) + '</div><div class="v">' + esc(r.IPAddress || '') + '</div>';
       }).join('') || '<div class="empty">无设备</div>';
       GM._devCount = db.count;
     });
@@ -292,23 +299,23 @@
       GM.renderDev();
       $('dev-note').textContent = db ? ('共 ' + db.count + ' 台（AccessDev）。点击行查看详情。') : t.slice(0, 160);
     });
-    $('wc-head').innerHTML = '<th>接口</th><th>MAC</th><th>IP</th><th>信号 RSSI</th><th>下行速率</th><th>在线</th>';
-    $('dh-head').innerHTML = '<th>MAC</th><th>IP</th><th>主机名</th><th>租约到期</th>';
+    $('wc-head').innerHTML = '<th>接口</th><th>MAC</th><th>IP</th><th>设备</th><th>信号 RSSI</th><th>下行 kbps</th><th>频宽</th>';
+    $('dh-head').innerHTML = '<th>MAC</th><th>IP</th><th>主机名</th><th>端口</th><th>租约到期</th>';
     callCmd('sendcmd 1 DB p WLANAD', function (t) {
       var db = parseDb(t);
       var b = $('wc-body'); b.innerHTML = '';
       if (db) db.rows.forEach(function (r) {
-        b.innerHTML += '<tr><td>' + esc((r.ViewName || '').replace('IGD.LD1.', '')) + '</td><td>' + esc(r.MACAddr) + '</td><td>' + esc(r.IPAddr) + '</td><td>' + esc(r.RSSI || '-') + ' dBm</td><td>' + esc(r.RXRate || '-') + '</td><td>' + esc(r.Uptime || '-') + '</td></tr>';
+        b.innerHTML += '<tr><td>' + esc((r.WLANViewName || r.ViewName || '').replace('IGD.LD1.', '')) + '</td><td>' + esc(r.MACAddr) + '</td><td>' + esc(r.IPAddr) + '</td><td>' + esc(r.Devicedescriptions || '-') + '</td><td>' + esc(r.RSSI || '-') + ' dBm</td><td>' + esc(r.RXRate || '-') + '</td><td>' + esc(r.FrequencyWidth || '-') + '</td></tr>';
       });
-      if (!db || !db.rows.length) b.innerHTML = '<tr><td colspan="6" class="empty">无 Wi-Fi 客户端</td></tr>';
+      if (!db || !db.rows.length) b.innerHTML = '<tr><td colspan="7" class="empty">无 Wi-Fi 客户端</td></tr>';
     });
     callCmd('sendcmd 1 DB p DHCPSHostInfo', function (t) {
       var db = parseDb(t);
       var b = $('dh-body'); b.innerHTML = '';
       if (db) db.rows.forEach(function (r) {
-        b.innerHTML += '<tr><td>' + esc(r.MacAddr) + '</td><td>' + esc(r.IpAddr) + '</td><td>' + esc(r.HostName || '-') + '</td><td>' + esc(r.ExpiredTime || '-') + '</td></tr>';
+        b.innerHTML += '<tr><td>' + esc(r.MacAddr) + '</td><td>' + esc(r.IpAddr) + '</td><td>' + esc(r.HostName || '-') + '</td><td>' + esc(r.PhyPort || '-') + '</td><td>' + esc(r.ExpiredTime || '-') + '</td></tr>';
       });
-      if (!db || !db.rows.length) b.innerHTML = '<tr><td colspan="4" class="empty">无租约记录</td></tr>';
+      if (!db || !db.rows.length) b.innerHTML = '<tr><td colspan="5" class="empty">无租约记录</td></tr>';
     });
   };
   GM.renderDev = function () {
@@ -316,11 +323,11 @@
     var b = $('dev-body');
     b.innerHTML = '';
     (GM._devRows || []).filter(function (r) {
-      return !q || ((r.Hostname || '') + (r.IPAddress || '') + (r.MACAddress || '')).toLowerCase().indexOf(q) !== -1;
+      return !q || ((r.HostName || '') + (r.Hostname || '') + (r.IPAddress || '') + (r.MACAddress || '')).toLowerCase().indexOf(q) !== -1;
     }).forEach(function (r) {
       var tr = document.createElement('tr');
       tr.className = 'clickable';
-      tr.innerHTML = '<td>' + esc(r._no) + '</td><td><b>' + esc(r.Hostname || '-') + '</b></td><td>' + esc(r.IPAddress || '-') + '</td><td>' + esc(r.MACAddress || '-') + '</td><td>' + esc(r.Interface || '-') + '</td><td>' + esc(r.DevType || '-') + '</td><td><span class="badge ' + (/0/.test(r.Active || '1') ? 'gray' : 'ok') + '">' + (/0/.test(r.Active || '1') ? '离线' : '在线') + '</span></td>';
+      tr.innerHTML = '<td>' + esc(r._no) + '</td><td><b>' + esc(r.HostName || r.Hostname || '-') + '</b></td><td>' + esc(r.IPAddress || '-') + '</td><td>' + esc(r.MACAddress || '-') + '</td><td>' + esc(r.InterfaceType || '-') + '</td><td>' + esc(r.Type || '-') + '</td><td><span class="badge ' + (/^0$/.test(r.Active || '1') ? 'gray' : 'ok') + '">' + (/^0$/.test(r.Active || '1') ? '离线' : '在线') + '</span></td>';
       tr.onclick = function () { GM.openDevDrawer(r); };
       b.appendChild(tr);
     });
@@ -328,7 +335,7 @@
   };
   GM.devFilter = GM.renderDev;
   GM.openDevDrawer = function (r) {
-    $('drawer-title').textContent = r.Hostname || r.IPAddress || '设备详情';
+    $('drawer-title').textContent = r.HostName || r.Hostname || r.IPAddress || '设备详情';
     $('drawer-body').innerHTML = '<div class="kv">' +
       Object.keys(r).filter(function (k) { return k !== '_no'; }).map(function (k) {
         return '<div class="k">' + esc(k) + '</div><div class="v">' + esc(r[k]) + '</div>';
@@ -365,7 +372,7 @@
           b.innerHTML += '<tr><td><b>' + pl.n + '</b></td><td><span class="badge ' + (pl.tag === '中兴' ? 'info' : pl.tag === '运维' ? 'gray' : 'warn') + '">' + pl.tag + '</span></td><td>' + pl.d + '</td>' +
             '<td>' + (running ? '<span class="dot red"></span>运行中' : '<span class="dot green"></span>已清理') + '</td>' +
             '<td>' + (watched ? '<span class="badge ok">看守中</span>' : '<span class="badge gray">未看守</span>') + '</td>' +
-            '<td><button class="btn sm ghost" onclick="GM.addKill(\'' + pl.n + '\')">加入看守</button> <button class="btn sm ghost" onclick="GM.rmKill(\'' + pl.n + '\')">解除</button></td></tr>';
+            '<td><button class="btn sm ghost" onclick="GM.addKill(\'' + pl.n + '\')">看守</button> <button class="btn sm ghost" onclick="GM.rmKill(\'' + pl.n + '\')">解除</button> <button class="btn sm ghost" onclick="GM.plugOff(\'' + pl.n + '\')">禁自启</button></td></tr>';
         });
         callApi([{ k: 'act', v: 'hello' }], function (h) {
           var kv = parseKv(h);
@@ -379,6 +386,13 @@
   };
   GM.addKill = function (n) { callApi([{ k: 'act', v: 'addkill' }, { k: 'arg', v: n }], function (t) { toast(n + '：' + t.trim(), 'ok'); GM.loadPlugins(); }); };
   GM.rmKill = function (n) { callApi([{ k: 'act', v: 'rmkill' }, { k: 'arg', v: n }], function (t) { toast(n + '：' + t.trim(), 'ok'); GM.loadPlugins(); }); };
+  GM.plugOff = function (n) {
+    confirmBox('禁止自启', '将把插件 ' + n + ' 的程序目录改名禁用（可恢复）。插件进程由看守进程负责清理。继续？', '禁用', function (ok) {
+      if (!ok) return;
+      callApi([{ k: 'act', v: 'plug_off' }, { k: 'arg', v: n }], function (t) { toast(n + '：' + t.trim(), 'ok'); });
+    });
+  };
+  GM.plugOn = function (n) { callApi([{ k: 'act', v: 'plug_on' }, { k: 'arg', v: n }], function (t) { toast(n + '：' + t.trim(), 'ok'); }); };
   GM.killPlug = function () { callApi([{ k: 'act', v: 'killplug' }], function (t) { toast(t.trim(), 'ok'); GM.reloadOverview(); }); };
   GM.reboot = function () {
     confirmBox('重启光猫', '重启期间全屋断网约 2 分钟，远程模块随开机自动拉起。确定继续？', '重启', function (ok) {
