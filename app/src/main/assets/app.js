@@ -241,12 +241,13 @@
     callCmd('sendcmd 1 DB p AccessDev', function (t) {
       var db = parseDb(t);
       if (!db) return;
-      var active = db.rows.filter(function (r) { return /1|Active|active/.test(r.Active || '1'); }).length;
-      $('h-devices').innerHTML = window.icon('router', 17) + ' 连接设备 <span class="badge info">' + db.count + '</span>';
-      var top = db.rows.slice(0, 6);
+      /* 活跃设备墙（所见即此刻）：仅显示此刻在联网的设备 */
+      var act = db.rows.filter(function (r) { return !/^0$/.test(r.Active || '1'); });
+      $('h-devices').innerHTML = window.icon('router', 17) + ' 实时活跃设备 <span class="badge info">' + act.length + '</span>';
+      var top = act.slice(0, 6);
       $('ov-devs').innerHTML = top.map(function (r) {
         return '<div class="k">' + esc((r.HostName || r.Hostname || r.IPAddress || '设备').slice(0, 22)) + '</div><div class="v">' + esc(r.IPAddress || '') + '</div>';
-      }).join('') || '<div class="empty">无设备</div>';
+      }).join('') || '<div class="empty">当前没有活跃设备</div>';
       GM._devCount = db.count;
     });
   };
